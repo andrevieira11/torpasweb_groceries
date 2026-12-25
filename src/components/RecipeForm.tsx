@@ -2,12 +2,14 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { parseInput, categorize } from "@/lib/parse";
 import { CATEGORIES } from "@/lib/categories";
 import { createRecipe, deleteRecipe, updateRecipe } from "@/lib/actions/recipes";
 import { newId } from "@/lib/ids";
 import { categoryLabel } from "@/lib/i18n/strings";
+import { parseSteps, stepsText } from "@/lib/recipes/steps";
+import { cleanSourceUrl } from "@/lib/recipes/link";
 import { useLang, useT } from "./LangProvider";
 import { PeopleStepper } from "./PeopleStepper";
 
@@ -18,7 +20,14 @@ type Ingredient = {
   categoryKey: string;
 };
 type Row = Ingredient & { key: string };
-type Initial = { id: string; name: string; servings: number; ingredients: Ingredient[] };
+type Initial = {
+  id: string;
+  name: string;
+  servings: number;
+  steps: string[];
+  sourceUrl: string | null;
+  ingredients: Ingredient[];
+};
 
 export function RecipeForm({ initial }: { initial?: Initial }) {
   const router = useRouter();
@@ -32,6 +41,11 @@ export function RecipeForm({ initial }: { initial?: Initial }) {
     () => (initial?.ingredients ?? []).map((g, i) => ({ key: `init-${i}`, ...g })),
   );
   const [quick, setQuick] = useState("");
+  // Steps are one text box, one step per line: quick to type and to paste a whole method into.
+  const [steps, setSteps] = useState(() => stepsText(initial?.steps ?? []));
+  const [link, setLink] = useState(initial?.sourceUrl ?? "");
+  // Editing goes back to the recipe you came from; a new one back to the list.
+  const back = initial ? `/recipes/${initial.id}` : "/recipes";
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -72,12 +86,18 @@ export function RecipeForm({ initial }: { initial?: Initial }) {
         categoryKey: r.categoryKey,
       }))
       .filter((r) => r.name.length > 0);
+    const sourceUrl = link.trim() ? cleanSourceUrl(link) : null;
+    if (link.trim() && !sourceUrl) {
+      setError(tr("badLink"));
+      return;
+    }
+    const recipe = { name: name.trim(), servings, ingredients, steps: parseSteps(steps), sourceUrl };
 
     startTransition(async () => {
       try {
-        if (initial) await updateRecipe({ id: initial.id, name: name.trim(), servings, ingredients });
-        else await createRecipe({ name: name.trim(), servings, ingredients });
-        router.push("/recipes");
+        if (initial) await updateRecipe({ id: initial.id, ...recipe });
+        else await createRecipe(recipe);
+        router.push(back);
         router.refresh();
       } catch {
         setError(tr("couldNotSave"));
@@ -99,8 +119,8 @@ export function RecipeForm({ initial }: { initial?: Initial }) {
       <div className="flex items-center gap-2">
         <button
           type="button"
-          onClick={() => router.push("/recipes")}
-          aria-label={tr("backToRecipes")}
+          onClick={() => router.push(back)}
+          aria-label={tr(initial ? "cancel" : "backToRecipes")}
           className="grid size-11 place-items-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-fg"
         >
           <ArrowLeft className="size-5" />
@@ -141,7 +161,7 @@ export function RecipeForm({ initial }: { initial?: Initial }) {
           type="button"
           onClick={addFromQuick}
           aria-label={tr("addIngredients")}
-          className="grid size-10 shrink-0 place-items-center rounded-xl bg-surface-2 text-fg transition-colors hover:bg-hairline"
+          className="grid size-11 shrink-0 place-items-center rounded-xl bg-surface-2 text-fg transition-colors hover:bg-hairline"
         >
           <Plus className="size-5" strokeWidth={2.6} />
         </button>
@@ -160,7 +180,7 @@ export function RecipeForm({ initial }: { initial?: Initial }) {
                   onChange={(e) => patch(row.key, { name: e.target.value })}
                   placeholder={tr("ingredient")}
                   aria-label={tr("ingredient")}
-                  className="min-w-0 flex-1 bg-transparent text-[15px] font-medium text-fg outline-none"
+                  className="min-w-0 flex-1 bg-transparent text-base font-medium text-fg outline-none"
                 />
                 <button
                   type="button"
@@ -181,20 +201,20 @@ export function RecipeForm({ initial }: { initial?: Initial }) {
                   }}
                   placeholder={tr("qtyShort")}
                   aria-label={tr("quantity")}
-                  className="w-16 rounded-lg border border-hairline bg-bg px-2 py-1.5 text-sm text-fg outline-none focus:border-brand"
+                  className="h-11 w-16 rounded-lg border border-hairline bg-bg px-2 text-base text-fg outline-none focus:border-brand"
                 />
                 <input
                   value={row.unit ?? ""}
                   onChange={(e) => patch(row.key, { unit: e.target.value || null })}
                   placeholder={tr("unit")}
                   aria-label={tr("unit")}
-                  className="w-20 rounded-lg border border-hairline bg-bg px-2 py-1.5 text-sm text-fg outline-none focus:border-brand"
+                  className="h-11 w-20 rounded-lg border border-hairline bg-bg px-2 text-base text-fg outline-none focus:border-brand"
                 />
                 <select
                   value={row.categoryKey}
                   onChange={(e) => patch(row.key, { categoryKey: e.target.value })}
                   aria-label={tr("aisle")}
-                  className="min-w-0 flex-1 rounded-lg border border-hairline bg-bg px-2 py-1.5 text-sm text-fg outline-none focus:border-brand"
+                  className="h-11 min-w-0 flex-1 rounded-lg border border-hairline bg-bg px-2 text-base text-fg outline-none focus:border-brand"
                 >
                   {CATEGORIES.map((c) => (
                     <option key={c.key} value={c.key}>
@@ -208,7 +228,33 @@ export function RecipeForm({ initial }: { initial?: Initial }) {
         </ul>
       )}
 
-      {error && <p className="text-sm text-over">{error}</p>}
+      <textarea
+        value={steps}
+        onChange={(e) => setSteps(e.target.value)}
+        placeholder={tr("stepsPlaceholder")}
+        aria-label={tr("stepsTitle")}
+        rows={6}
+        className="min-h-36 resize-y rounded-2xl border border-hairline bg-surface px-4 py-3 text-base leading-snug text-fg outline-none placeholder:text-muted focus:border-brand"
+      />
+
+      <input
+        value={link}
+        onChange={(e) => setLink(e.target.value)}
+        placeholder={tr("sourceLinkPlaceholder")}
+        aria-label={tr("sourceLink")}
+        inputMode="url"
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        className="h-12 rounded-2xl border border-hairline bg-surface px-4 text-base text-fg outline-none placeholder:text-muted focus:border-brand"
+      />
+
+      {error && (
+        <p role="alert" className="flex items-center gap-1.5 text-sm font-medium text-over">
+          <TriangleAlert className="size-4 shrink-0" aria-hidden />
+          {error}
+        </p>
+      )}
 
       <div className="flex items-center gap-2">
         <button

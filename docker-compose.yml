@@ -32,6 +32,9 @@ services:
       BETTER_AUTH_URL: ${BETTER_AUTH_URL}
       NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL}
       INGEST_WEBHOOK_TOKEN: ${INGEST_WEBHOOK_TOKEN}
+      # Recipes from a video link (docs/RECIPE-IMPORT.md). Both empty = the feature is off.
+      RECIPE_WORKER_TOKEN: ${RECIPE_WORKER_TOKEN:-}
+      RECIPE_IMPORT_EMAILS: ${RECIPE_IMPORT_EMAILS:-}
       NODE_ENV: production
     ports:
       - "${APP_PORT}:3000"

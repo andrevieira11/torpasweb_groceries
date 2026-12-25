@@ -1,8 +1,10 @@
 import "server-only";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db/client";
-import { recipeIngredients, recipes, user } from "@/db/schema";
+import { recipeImports, recipeIngredients, recipes, user } from "@/db/schema";
 import { ingredientLine } from "@/lib/recipes/lines";
+import { getActiveList, getListDishes } from "@/lib/queries/lists";
+import { canonicalDish } from "@/lib/items/sections";
 
 /** Lightweight refs for fuzzy "add <recipe>" matching. */
 export async function getRecipeRefs(ownerId: string) {
@@ -30,6 +32,35 @@ export async function getRecipesWithCounts(ownerId: string) {
     .where(eq(recipes.ownerId, ownerId))
     .groupBy(recipes.id)
     .orderBy(asc(recipes.name));
+}
+
+/** Videos this person is having turned into recipes: waiting, being read, or failed (oldest first). */
+export async function getRecipeImports(ownerId: string) {
+  return db
+    .select({
+      id: recipeImports.id,
+      url: recipeImports.url,
+      status: recipeImports.status,
+      error: recipeImports.error,
+    })
+    .from(recipeImports)
+    .where(eq(recipeImports.ownerId, ownerId))
+    .orderBy(asc(recipeImports.createdAt), asc(recipeImports.id));
+}
+
+/**
+ * Which recipes are already a dish on the open list (the same rule "Add as dish" files under), so
+ * a recipe says "On list" on every device — and a second tap doesn't silently double it.
+ * Returns a lookup: recipe name → that dish's id, or null.
+ */
+export async function dishOnOpenList(userId: string) {
+  const active = await getActiveList(userId);
+  const dishes = await getListDishes(active.id);
+  const names = dishes.map((d) => d.name);
+  return (recipeName: string) => {
+    const filed = canonicalDish(recipeName, names);
+    return dishes.find((d) => d.name === filed)?.id ?? null;
+  };
 }
 
 /** A recipe and its ingredients, scoped to the owner. Null if not theirs. */

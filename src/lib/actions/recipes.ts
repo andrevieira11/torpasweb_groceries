@@ -15,6 +15,8 @@ import { getLang } from "@/lib/i18n/server";
 import { clampPeople, scaleQuantity } from "@/lib/recipes/scale";
 import { pickStore } from "@/lib/parse/store";
 import { learnedStores } from "@/lib/items/store-rules";
+import { MAX_STEPS, MAX_STEP_LENGTH, cleanSteps } from "@/lib/recipes/steps";
+import { tidySourceUrl } from "@/lib/recipes/link";
 
 async function requireUser() {
   const session = await getSession();
@@ -34,6 +36,10 @@ const recipeSchema = z.object({
   /** How many people the amounts are for (2 unless said otherwise — Andre, 2026-11-19). */
   servings: z.number().int().min(1).max(50).optional(),
   ingredients: z.array(ingredientSchema).max(100),
+  /** How to cook it, one string per step (2026-12-21). Left out = leave the saved steps alone. */
+  steps: z.array(z.string().max(MAX_STEP_LENGTH * 2)).max(MAX_STEPS * 2).optional(),
+  /** Where the recipe came from. null or "" clears it; anything that is not a web link is dropped. */
+  sourceUrl: z.string().max(2000).nullable().optional(),
 });
 
 function ingredientRows(recipeId: string, ingredients: z.infer<typeof ingredientSchema>[]) {
@@ -49,7 +55,7 @@ function ingredientRows(recipeId: string, ingredients: z.infer<typeof ingredient
 }
 
 export async function createRecipe(input: z.infer<typeof recipeSchema>) {
-  const { name, servings, ingredients } = recipeSchema.parse(input);
+  const { name, servings, ingredients, steps, sourceUrl } = recipeSchema.parse(input);
   const user = await requireUser();
 
   const [recipe] = await db
@@ -59,6 +65,8 @@ export async function createRecipe(input: z.infer<typeof recipeSchema>) {
       name: cleanDisplayName(name),
       normalizedName: normalizeName(name),
       servings: servings ?? 2,
+      steps: cleanSteps(steps ?? []),
+      sourceUrl: tidySourceUrl(sourceUrl),
     })
     .returning();
 
@@ -73,7 +81,7 @@ export async function createRecipe(input: z.infer<typeof recipeSchema>) {
 const updateSchema = recipeSchema.extend({ id: z.string().min(1) });
 
 export async function updateRecipe(input: z.infer<typeof updateSchema>) {
-  const { id, name, servings, ingredients } = updateSchema.parse(input);
+  const { id, name, servings, ingredients, steps, sourceUrl } = updateSchema.parse(input);
   const user = await requireUser();
 
   const [existing] = await db
@@ -89,6 +97,9 @@ export async function updateRecipe(input: z.infer<typeof updateSchema>) {
       name: cleanDisplayName(name),
       normalizedName: normalizeName(name),
       ...(servings ? { servings } : {}),
+      // Only what the caller sent: an editor that knows nothing about steps must not wipe them.
+      ...(steps !== undefined ? { steps: cleanSteps(steps) } : {}),
+      ...(sourceUrl !== undefined ? { sourceUrl: tidySourceUrl(sourceUrl) } : {}),
       updatedAt: new Date(),
     })
     .where(eq(recipes.id, id));

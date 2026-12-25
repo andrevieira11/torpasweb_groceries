@@ -50,6 +50,20 @@
       "when": 1795123422682,
       "tag": "0006_item_store",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797857905312,
+      "tag": "0007_recipe_steps",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797858861959,
+      "tag": "0008_recipe_imports",
+      "breakpoints": true
     }
   ]
 }

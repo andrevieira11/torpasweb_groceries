@@ -11,6 +11,10 @@ const schema = z.object({
   BETTER_AUTH_SECRET: z.string().min(1),
   BETTER_AUTH_URL: z.string().min(1),
   INGEST_WEBHOOK_TOKEN: z.string().min(1).optional(),
+  /** Recipes from a video link: the host worker's own secret. Unset (or under 24 chars) = off. */
+  RECIPE_WORKER_TOKEN: z.string().optional(),
+  /** Who may use it: comma-separated account emails. Empty = nobody (reading a video costs money). */
+  RECIPE_IMPORT_EMAILS: z.string().optional(),
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
 });
 

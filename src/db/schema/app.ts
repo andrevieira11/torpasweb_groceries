@@ -5,6 +5,7 @@ import {
   timestamp,
   doublePrecision,
   integer,
+  jsonb,
   index,
   uniqueIndex,
   primaryKey,
@@ -147,6 +148,10 @@ export const recipes = pgTable(
     normalizedName: text("normalized_name").notNull(), // fuzzy "add <recipe>" match
     /** How many people the quantities are for (2026-11-19: base 2; "how many people?" scales them). */
     servings: integer("servings").notNull().default(2),
+    /** How to cook it: short steps in order (2026-12-21). Empty for a recipe that is only a shopping list. */
+    steps: jsonb("steps").$type<string[]>().notNull().default([]),
+    /** Where it came from (a video or a page), shown as "See the original". Always http(s). */
+    sourceUrl: text("source_url"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -174,6 +179,31 @@ export const recipeIngredients = pgTable(
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [index("recipe_ing_recipe_idx").on(t.recipeId)],
+);
+
+/**
+ * A video link waiting to become a recipe (2026-12-21). The app only queues it; a worker on the
+ * host (ops/recipe-import) claims it, reads the video and posts the recipe back. A finished
+ * import is deleted in the same transaction that creates its recipe, so rows here are only
+ * ever waiting ("queued"), being read ("working") or stuck with a reason ("failed").
+ */
+export const recipeImports = pgTable(
+  "recipe_imports",
+  {
+    id: text("id").primaryKey().$defaultFn(() => createId()),
+    ownerId: text("owner_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    url: text("url").notNull(), // canonical video link (src/lib/recipes/link.ts)
+    status: text("status").notNull().default("queued"), // queued | working | failed
+    error: text("error"), // not_a_recipe | cant_read
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("recipe_imports_owner_idx").on(t.ownerId),
+    index("recipe_imports_status_idx").on(t.status, t.createdAt),
+  ],
 );
 
 /** Learned categorization: a user's manual move teaches the next auto-sort. */

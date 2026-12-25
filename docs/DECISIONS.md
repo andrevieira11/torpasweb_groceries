@@ -2,6 +2,64 @@
 
 Running log of non-obvious choices. Newest first.
 
+## Recipes — steps, a cooking page, and "From a link" (2026-12-21)
+
+**Two migrations, two commits.** `0007` adds `recipes.steps` (jsonb `string[]`, default `[]`) and
+`recipes.source_url`; `0008` adds `recipe_imports`. Step one (steps + link + cooking page) stands
+on its own; step two (import) only adds to it. Full description: `docs/RECIPE-IMPORT.md`.
+
+**`/recipes/[id]` is now the cooking page; the form moved to `/recipes/[id]/edit`.** Ticks on
+ingredients and steps are client state only (they reset when you leave) — no table for something
+that lives for one evening. The screen stays awake while the page is open (Wake Lock, re-taken on
+`visibilitychange`; silently absent where unsupported).
+
+**Card → page morph is React's `<ViewTransition>`** (`experimental.viewTransition`, types from
+`react/canary` via `src/types/react-canary.d.ts`). `default="none"` on the boundary, so only the
+shared-element case animates: opening a recipe calls `document.startViewTransition` once, tab
+switches and list updates never do (checked in Chromium and WebKit). `prefers-reduced-motion`
+needs its own rule for `::view-transition-*` — the global "0.001ms" rule does not reach them — and
+the mask reveals (`.import-in`, `.recipe-page`) are switched off outright there: a reveal starts
+fully hidden, and WebKit painted the 0.001ms version a beat late.
+
+**Steps are one textarea, one step per line** (`parseSteps` strips "1.", "2)", "Step 3:",
+"Passo 5 -", keycaps and bullets but keeps "2 eggs…"). `updateRecipe` only touches `steps` /
+`sourceUrl` when they are sent, so an old client can't blank them.
+
+**A pasted link is rebuilt, never fetched as typed.** `videoLink()` recognises YouTube, Instagram
+and TikTok video shapes and returns a canonical URL made from the site + the video id; anything
+else is refused. That is the SSRF guard (the worker fetches only what this function built, and
+re-checks the shape itself) and the "same video = same recipe" key.
+
+**The reading happens on the host, not in the app.** `ops/recipe-import/worker.py` (cron, every
+minute, flock, ~55 s loop) asks `POST /api/recipe-imports/next`, reads the video (yt-dlp for the
+caption, treg for the spoken words, `claude -p` with no tools for the extraction) and posts the
+result to `POST /api/recipe-imports/[id]`. The app container stays lean (no yt-dlp, no CLI, no
+keys) and the worker never touches the database. The page shows the waiting card through
+`useOptimistic` and polls with `router.refresh()` every 4 s only while something is waiting and
+the tab is visible.
+
+**Who may queue, and who may answer.** Sign-up is open, and a read costs money, so
+`RECIPE_IMPORT_EMAILS` is an allowlist that fails closed (unset = nobody sees the button, the
+action answers "off"). The worker endpoints have their own secret (`RECIPE_WORKER_TOKEN`, not the
+Siri token), answer 404 to anything that arrived from a public address, are rate-limited before
+the token compare, cap the body at 32 KB, and take the owner from the import row — never from the
+request. Next.js sets `x-forwarded-for` itself (the socket address), so "has the header" does not
+mean "came through Caddy"; `isLocalCaller()` checks whether the address is private instead.
+
+**Claim and finish are race-free.** Claim is one statement (`UPDATE … WHERE id = (SELECT … FOR
+UPDATE SKIP LOCKED LIMIT 1) RETURNING`); finish is one transaction that locks the row, requires
+`status = 'working'`, inserts the recipe and deletes the import row. A job stuck `working` for
+5 minutes is failed by the next claim. There is no `done` status: a finished import is a recipe.
+
+**The model's JSON is checked twice** (worker `clean()`, app `prepareImported()`): amounts must be
+finite and > 0 or become blank (never invented), units go through `getUnitMeta`, the category is
+the owner's learned rule / the dictionary before the model's guess, a one-word name that would
+shadow a grocery word gets " (recipe)" (so "add rice" still adds rice), a taken name is numbered.
+
+**Env trap.** `RECIPE_WORKER_TOKEN` is a plain optional string in `src/env.ts`: compose passes
+`""` when it is unset, and `z.string().min(24).optional()` would have crashed the app at start.
+`recipeWorkerToken()` treats anything under 24 characters as "off".
+
 ## Dishes — pre-deploy fixes (2026-11-13, same day)
 
 Checked against the shape of the live data (every real dish name starts with an emoji —
