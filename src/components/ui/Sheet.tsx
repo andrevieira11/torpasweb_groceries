@@ -84,8 +84,7 @@ export function Sheet({
             >
               <div className="h-1 w-10 rounded-full bg-hairline" />
             </div>
-            <div className="flex shrink-0 items-center gap-2 pl-4 pr-1.5">
-              <h2 className="min-w-0 flex-1 truncate text-lg font-semibold tracking-tight">{title}</h2>
+            <div className="flex shrink-0 items-center gap-1 pl-1.5 pr-4">
               <button
                 type="button"
                 onClick={onClose}
@@ -94,6 +93,7 @@ export function Sheet({
               >
                 <X className="size-5" />
               </button>
+              <h2 className="min-w-0 flex-1 truncate text-lg font-semibold tracking-tight">{title}</h2>
             </div>
             <div
               className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 ${

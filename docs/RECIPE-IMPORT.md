@@ -1,8 +1,11 @@
-# Recipes from a link
+# Recipes from a link or a photo
 
-Paste the link of **one Instagram, TikTok or YouTube video** in Recipes → **From a link**. About a
+Paste the link of **one Instagram, TikTok or YouTube video** in Recipes → New → **From a link**. About a
 minute later the recipe is in the list: name, ingredients with amounts (metric), steps, and a
 button back to the video. Then **+ Dish** puts the ingredients on the shopping list as usual.
+
+**From a photo** (same menu) does the same with one picture of a cookbook page, in about 10 seconds.
+The picture goes to Claude, like the video text does, and is deleted from the app once it is read.
 
 Honest limits:
 

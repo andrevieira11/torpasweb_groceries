@@ -3,6 +3,7 @@ import {
   text,
   boolean,
   timestamp,
+  date,
   doublePrecision,
   integer,
   jsonb,
@@ -194,7 +195,9 @@ export const recipeImports = pgTable(
     ownerId: text("owner_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    url: text("url").notNull(), // canonical video link (src/lib/recipes/link.ts)
+    url: text("url").notNull(), // canonical video link (src/lib/recipes/link.ts), or "photo:<id>"
+    /** A photographed cookbook page (base64 JPEG) instead of a video. Gone with the row once it is read. */
+    photo: text("photo"),
     status: text("status").notNull().default("queued"), // queued | working | failed
     error: text("error"), // not_a_recipe | cant_read
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -204,6 +207,32 @@ export const recipeImports = pgTable(
     index("recipe_imports_owner_idx").on(t.ownerId),
     index("recipe_imports_status_idx").on(t.status, t.createdAt),
   ],
+);
+
+/**
+ * The week plan (2026-12-25): one dinner a day. Planning one puts its ingredients on a list as a
+ * dish of its own (`dish_id`), so taking the dinner off the week can take exactly those off the
+ * list. `dish_id` is a loose pointer: that dish may have been removed or cleared since.
+ */
+export const mealPlans = pgTable(
+  "meal_plans",
+  {
+    id: text("id").primaryKey().$defaultFn(() => createId()),
+    ownerId: text("owner_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    day: date("day", { mode: "string" }).notNull(), // "2026-12-26", a calendar day at home
+    recipeId: text("recipe_id")
+      .notNull()
+      .references(() => recipes.id, { onDelete: "cascade" }),
+    people: integer("people").notNull(),
+    listId: text("list_id")
+      .notNull()
+      .references(() => lists.id, { onDelete: "cascade" }),
+    dishId: text("dish_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("meal_plans_owner_day_idx").on(t.ownerId, t.day)],
 );
 
 /** Learned categorization: a user's manual move teaches the next auto-sort. */

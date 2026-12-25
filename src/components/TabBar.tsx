@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, ListChecks } from "lucide-react";
+import { BookOpen, CalendarDays, ListChecks } from "lucide-react";
 import { useT } from "./LangProvider";
 
 const TABS = [
   { href: "/", label: "list", icon: ListChecks },
+  { href: "/week", label: "week", icon: CalendarDays },
   { href: "/recipes", label: "recipes", icon: BookOpen },
 ] as const;
 

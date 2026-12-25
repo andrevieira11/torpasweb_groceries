@@ -7,11 +7,8 @@ import { db } from "@/db/client";
 import { recipeImports, recipes } from "@/db/schema";
 import { getSession } from "@/lib/session";
 import { canImportRecipes } from "@/lib/recipes/access";
+import { MAX_ROWS, MAX_WAITING } from "@/lib/recipes/limits";
 import { videoLink } from "@/lib/recipes/link";
-
-/** Videos one person may have waiting or being read at once, and rows in all (failed ones included). */
-const MAX_WAITING = 5;
-const MAX_ROWS = 20;
 
 /** The signed-in user if they may import recipes from links, else null (see canImportRecipes). */
 async function importer() {

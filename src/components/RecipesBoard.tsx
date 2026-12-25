@@ -3,9 +3,23 @@
 import Link from "next/link";
 import { useEffect, useOptimistic, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { BookOpen, ClipboardPaste, Link2, LoaderCircle, Plus, RotateCw, TriangleAlert, X } from "lucide-react";
+import {
+  BookOpen,
+  Camera,
+  ChevronRight,
+  ClipboardPaste,
+  Link2,
+  LoaderCircle,
+  Pencil,
+  Plus,
+  RotateCw,
+  TriangleAlert,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { removeRecipeImport, retryRecipeImport, startRecipeImport } from "@/lib/actions/recipe-imports";
 import { linkHost, videoLink } from "@/lib/recipes/link";
+import { isPhoto, shrinkPhoto } from "@/lib/recipes/photo";
 import { fill } from "@/lib/i18n/strings";
 import { useT } from "./LangProvider";
 import { RecipeCard } from "./RecipeCard";
@@ -19,9 +33,9 @@ type Import = { id: string; url: string; status: string; error: string | null };
 const POLL_MS = 4000;
 
 /**
- * The Recipes tab: your recipes, "＋ New", and (for accounts that may) "From a link" — paste an
- * Instagram / TikTok / YouTube link and a worker on the server turns the video into a recipe.
- * The card for a pasted link appears at once (optimistic) and says what is happening in words;
+ * The Recipes tab: your recipes and "＋ New". For accounts that may, New asks how: from a photo of a
+ * cookbook page, from an Instagram / TikTok / YouTube link (a worker on the server reads both), or
+ * typed. The card for a photo or link appears at once (optimistic) and says what is happening in words;
  * the page then looks again every few seconds until the recipe (or a reason) is there.
  */
 export function RecipesBoard({
@@ -36,7 +50,9 @@ export function RecipesBoard({
   const tr = useT();
   const router = useRouter();
   const toast = useToast();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false); // the "New recipe" sheet…
+  const [step, setStep] = useState<"how" | "link">("how"); // …and which page of it
+  const camera = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
@@ -105,6 +121,25 @@ export function RecipesBoard({
     });
   }
 
+  function sendPhoto(file: File | undefined) {
+    if (!file) return;
+    close();
+    startTransition(async () => {
+      addOptimistic("photo:new");
+      try {
+        const res = await fetch("/api/recipe-imports/photo", {
+          method: "POST",
+          headers: { "Content-Type": "image/jpeg" },
+          body: await shrinkPhoto(file),
+        });
+        if (!res.ok) toast({ message: tr(res.status === 429 ? "importTooMany" : "couldNotSave") });
+        router.refresh();
+      } catch {
+        toast({ message: tr("photoCantRead") });
+      }
+    });
+  }
+
   async function paste() {
     try {
       const clip = await navigator.clipboard.readText();
@@ -130,25 +165,37 @@ export function RecipesBoard({
     <section className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <h1 className="text-2xl font-semibold tracking-tight">{tr("recipes")}</h1>
-        <div className="flex items-center gap-2">
-          {canImport && (
-            <button
-              type="button"
-              onClick={() => setOpen(true)}
-              className="flex min-h-11 items-center gap-1.5 rounded-full border border-hairline bg-surface px-3.5 text-sm font-semibold text-fg transition-colors hover:bg-surface-2"
-            >
-              <Link2 className="size-4" strokeWidth={2.4} aria-hidden />
-              {tr("fromLink")}
-            </button>
-          )}
-          <Link
-            href="/recipes/new"
-            className="flex min-h-11 items-center gap-1 rounded-full bg-brand px-4 text-sm font-semibold text-on-brand transition-opacity hover:opacity-90"
+        {canImport ? (
+          <button
+            type="button"
+            onClick={() => {
+              setStep("how");
+              setOpen(true);
+            }}
+            className={NEW}
           >
             <Plus className="size-4" strokeWidth={2.6} aria-hidden />
             {tr("newShort")}
+          </button>
+        ) : (
+          <Link href="/recipes/new" className={NEW}>
+            <Plus className="size-4" strokeWidth={2.6} aria-hidden />
+            {tr("newShort")}
           </Link>
-        </div>
+        )}
+        {/* No `capture`: the phone then offers both the camera and a picture you already have. */}
+        <input
+          ref={camera}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          aria-hidden
+          tabIndex={-1}
+          onChange={(e) => {
+            sendPhoto(e.target.files?.[0]);
+            e.target.value = "";
+          }}
+        />
       </div>
 
       {shown.length > 0 && (
@@ -186,8 +233,9 @@ export function RecipesBoard({
       <Sheet
         open={open}
         onClose={close}
-        title={tr("recipeFromLink")}
+        title={tr(step === "how" ? "newRecipeHow" : "recipeFromLink")}
         footer={
+          step === "link" && (
           <button
             type="button"
             onClick={submit}
@@ -196,8 +244,16 @@ export function RecipesBoard({
             <Link2 className="size-4" strokeWidth={2.6} aria-hidden />
             {tr("getRecipe")}
           </button>
+          )
         }
       >
+        {step === "how" ? (
+          <ul className="flex flex-col gap-2 pt-2">
+            <HowRow icon={Camera} label={tr("fromPhoto")} hint={tr("fromPhotoHint")} onClick={() => camera.current?.click()} />
+            <HowRow icon={Link2} label={tr("fromLink")} hint={tr("fromLinkHint")} onClick={() => setStep("link")} />
+            <HowRow icon={Pencil} label={tr("typeIt")} onClick={() => router.push("/recipes/new")} />
+          </ul>
+        ) : (
         <div className="flex flex-col gap-3 pt-2">
           <div className="flex items-center gap-2 rounded-2xl border border-hairline bg-bg p-1.5">
             <input
@@ -240,19 +296,46 @@ export function RecipesBoard({
             <p className="text-sm text-muted">{tr("linkSites")}</p>
           )}
         </div>
+        )}
       </Sheet>
     </section>
   );
 }
 
+const NEW =
+  "flex min-h-11 items-center gap-1 rounded-full bg-brand px-4 text-sm font-semibold text-on-brand transition-opacity hover:opacity-90";
+
+/** One way to make a new recipe: icon, words, and a line that says what it takes. */
+function HowRow({ icon: Icon, label, hint, onClick }: { icon: LucideIcon; label: string; hint?: string; onClick: () => void }) {
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onClick}
+        className="flex min-h-16 w-full items-center gap-3 rounded-2xl border border-hairline bg-surface px-3 text-left transition-colors hover:bg-surface-2"
+      >
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-surface-2">
+          <Icon className="size-5" aria-hidden />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-base font-semibold">{label}</span>
+          {hint && <span className="block text-xs text-muted">{hint}</span>}
+        </span>
+        <ChevronRight className="size-5 shrink-0 text-muted" aria-hidden />
+      </button>
+    </li>
+  );
+}
+
 /**
- * One pasted link. Two looks, told apart by icon, words and border style (never colour alone):
+ * One photo or pasted link. Two looks, told apart by icon, words and border style (never colour alone):
  * being read = spinner + "Reading the video…", dashed border; failed = warning sign + the reason
  * + "Try again" / "Remove".
  */
 function ImportCard({ item, onRetry, onRemove }: { item: Import; onRetry: () => void; onRemove: () => void }) {
   const tr = useT();
-  const host = linkHost(item.url);
+  const photo = isPhoto(item.url);
+  const host = photo ? tr("photoLabel") : linkHost(item.url);
   const failed = item.status === "failed";
   const unsaved = item.id.startsWith("new:"); // still on its way to the server: nothing to act on yet
 
@@ -265,7 +348,11 @@ function ImportCard({ item, onRetry, onRemove }: { item: Import; onRetry: () => 
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-[15px] font-semibold leading-snug">
-              {tr(item.error === "not_a_recipe" ? "importNoRecipe" : "importCantRead")}
+              {tr(
+                item.error === "not_a_recipe"
+                  ? photo ? "photoNoRecipe" : "importNoRecipe"
+                  : photo ? "photoCantRead" : "importCantRead",
+              )}
             </span>
             <span className="block truncate text-xs text-muted">{host}</span>
           </span>
@@ -301,7 +388,7 @@ function ImportCard({ item, onRetry, onRemove }: { item: Import; onRetry: () => 
         <LoaderCircle className="size-5 animate-spin" aria-hidden />
       </span>
       <span className="min-w-0 flex-1 py-1">
-        <span className="block text-[15px] font-semibold leading-snug">{tr("importReading")}</span>
+        <span className="block text-[15px] font-semibold leading-snug">{tr(photo ? "photoReading" : "importReading")}</span>
         <span className="block truncate text-xs text-muted">
           {tr("importAboutMinute")} · {host}
         </span>

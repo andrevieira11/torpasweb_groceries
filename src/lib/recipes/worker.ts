@@ -44,21 +44,21 @@ export function workerGate(request: Request): Response | null {
  * Hand the oldest waiting video to the worker. One statement, so two workers can never get the
  * same row (SKIP LOCKED). Videos stuck in "working" (a worker that died) are failed first.
  */
-export async function claimImport(): Promise<{ id: string; url: string } | null> {
+export async function claimImport(): Promise<{ id: string; url: string; photo?: string } | null> {
   await db.execute(sql`
     UPDATE recipe_imports SET status = 'failed', error = 'cant_read', updated_at = now()
     WHERE status = 'working' AND updated_at < now() - make_interval(mins => ${STALE_MINUTES})
   `);
-  const rows = await db.execute<{ id: string; url: string }>(sql`
+  const rows = await db.execute<{ id: string; url: string; photo: string | null }>(sql`
     UPDATE recipe_imports SET status = 'working', error = NULL, updated_at = now()
     WHERE id = (
       SELECT id FROM recipe_imports WHERE status = 'queued'
       ORDER BY created_at, id FOR UPDATE SKIP LOCKED LIMIT 1
     )
-    RETURNING id, url
+    RETURNING id, url, photo
   `);
   const row = rows[0];
-  return row ? { id: row.id, url: row.url } : null;
+  return row ? { id: row.id, url: row.url, ...(row.photo ? { photo: row.photo } : {}) } : null;
 }
 
 type Outcome = { status: 200; recipeId?: string } | { status: 404 | 409 | 422 };
@@ -111,7 +111,7 @@ export async function finishImport(id: string, recipe: ImportedRecipe): Promise<
         normalizedName: prepared.normalizedName,
         servings: prepared.servings,
         steps: prepared.steps,
-        sourceUrl: row.url,
+        sourceUrl: row.photo ? null : row.url, // a photo has no page to go back to
       })
       .returning({ id: recipes.id });
     await tx

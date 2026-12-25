@@ -2,6 +2,22 @@
 
 Running log of non-obvious choices. Newest first.
 
+## Week plan, recipe from a photo (2026-12-25)
+
+- **One dinner a day** (`meal_plans`, unique on owner + day). Planning inserts that row first, in the
+  same transaction as the shopping, so a double tap can't buy twice.
+- **A planned dinner is a dish of its own** ("Pizza", then "Pizza 2"; `freeDishName`). Merging into a
+  dish already on the list would make "take it off" a guess about whose amounts are whose.
+  `dish_id` is a loose pointer on purpose: Clear done or a manual removal may take the dish first.
+- **Days are calendar days in Lisbon** (`todayAtHome`): the container runs in UTC.
+- **"Surprise me"** skips what is planned or was planned in the last 7 days, and anything whose emoji
+  is a sweet or a drink (`isDinner`). It only picks; nothing is added until "Add for N".
+- **Photos share the video queue** (`recipe_imports.photo`, base64 JPEG, deleted with the row). The
+  browser redraws the picture to 2000 px first: upright, small, and without the phone's location data.
+  The upload is a route, not a server action, because actions stop at 1 MB.
+- The worker sends the picture with `claude -p --input-format stream-json`: still no tools.
+- Sheets close top-left (house rule of 2026-12-25).
+
 ## Recipes — steps, a cooking page, and "From a link" (2026-12-21)
 
 **Two migrations, two commits.** `0007` adds `recipes.steps` (jsonb `string[]`, default `[]`) and
